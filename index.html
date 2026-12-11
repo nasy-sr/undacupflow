@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UNDA CupFlow — Keuangan UNDA Cup 2027</title>
+
+  <!-- Font Inter agar tampilan bersih dan mudah dibaca di HP maupun PC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Stylesheet utama -->
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Library eksternal via CDN (Chart.js untuk grafik & SheetJS untuk ekspor Excel/CSV) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+
+  <!-- ================= OVERLAY LOADING GLOBAL ================= -->
+  <div id="loadingOverlay" class="loading-overlay hidden" aria-hidden="true">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <p id="loadingText">Memproses data...</p>
+    </div>
+  </div>
+
+  <!-- ================= WADAH NOTIFIKASI TOAST ================= -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- ================= HALAMAN LOGIN ================= -->
+  <section id="loginView" class="login-view">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo">UC</div>
+        <h1>UNDA CupFlow</h1>
+        <p>Sistem Pencatatan Keuangan &amp; Sponsor<br /><strong>UNDA Cup 2027 — Universitas Darwan Ali</strong></p>
+      </div>
+
+      <form id="loginForm" class="login-form">
+        <div class="form-group">
+          <label for="inputKodeAkses">Kode Akses Panitia</label>
+          <input
+            type="password"
+            id="inputKodeAkses"
+            placeholder="Masukkan kode akses Anda"
+            autocomplete="off"
+            required
+          />
+          <small class="form-hint">Gunakan kode akses yang diberikan oleh Bendahara Umum.</small>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="btnLogin">
+          Masuk ke Aplikasi
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <small>Data tersimpan langsung di Google Sheets &amp; Google Drive panitia.</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SHELL APLIKASI UTAMA ================= -->
+  <div id="appShell" class="app-shell hidden">
+
+    <!-- SIDEBAR (TAMPIL DI PC / LAYAR LEBAR) -->
+    <aside class="sidebar no-print">
+      <div class="sidebar-header">
+        <div class="brand-logo small">UC</div>
+        <div>
+          <div class="brand-title">UNDA CupFlow</div>
+          <div class="brand-sub">UNDA Cup 2027</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-tab="transaksi">
+          <span class="nav-icon">💸</span>
+          <span>Transaksi</span>
+        </button>
+        <button class="nav-item" data-tab="sponsor">
+          <span class="nav-icon">🤝</span>
+          <span>Sponsor</span>
+        </button>
+        <button class="nav-item" data-tab="laporan">
+          <span class="nav-icon">🖨️</span>
+          <span>Laporan LPJ</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-name" id="sidebarUserName">-</div>
+          <div class="user-meta" id="sidebarUserMeta">-</div>
+        </div>
+        <a id="btnOpenSheetsSidebar" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm btn-block hidden">
+          Buka Google Sheets
+        </a>
+        <button id="btnLogoutSidebar" class="btn btn-ghost-danger btn-sm btn-block">
+          Keluar
+        </button>
+      </div>
+    </aside>
+
+    <!-- KONTEN UTAMA -->
+    <div class="main-wrapper">
+
+      <!-- TOPBAR -->
+      <header class="topbar no-print">
+        <div class="topbar-left">
+          <h2 id="pageTitle">Dashboard</h2>
+          <span class="badge-role" id="topbarRoleBadge">PIC</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btnRefresh" class="btn btn-outline btn-sm" title="Muat ulang data">
+            🔄 <span class="hide-mobile">Segarkan</span>
+          </button>
+          <a id="btnOpenSheetsTop" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm hidden show-mobile-only" title="Buka Google Sheets">
+            📄
+          </a>
+          <button id="btnLogoutTop" class="btn btn-ghost-danger btn-sm show-mobile-only" title="Keluar">
+            🚪
+          </button>
+        </div>
+      </header>
+
+      <!-- AREA HALAMAN DINAMIS -->
+      <main class="main-content">
+
+        <!-- ==================== TAB 1: DASHBOARD ==================== -->
+        <section id="tab-dashboard" class="tab-panel active">
+          <!-- Kartu Ringkasan Saldo -->
+          <div class="stats-grid">
+            <div class="stat-card stat-income">
+              <div class="stat-label">Total Pemasukan</div>
+              <div class="stat-value" id="statPemasukan">Rp 0</div>
+              <div class="stat-sub" id="statPemasukanCount">0 transaksi</div>
+            </div>
+            <div class="stat-card stat-expense">
+              <div class="stat-label">Total Pengeluaran</div>
+              <div class="stat-value" id="statPengeluaran">Rp 0</div>
+              <div class="stat-sub" id="statPengeluaranCount">0 transaksi</div>
+            </div>
+            <div class="stat-card stat-balance">
+              <div class="stat-label">Saldo Total</div>
+              <div class="stat-value" id="statSaldo">Rp 0</div>
+              <div class="stat-sub">Pemasukan - Pengeluaran</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Saldo Kas Tunai (Cash)</div>
+              <div class="stat-value" id="statSaldoCash">Rp 0</div>
+              <div class="stat-sub">Cocokkan dengan kas fisik</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Saldo Rekening (Transfer)</div>
+              <div class="stat-value" id="statSaldoTransfer">Rp 0</div>
+              <div class="stat-sub">Cocokkan dengan mutasi bank</div>
+            </div>
+          </div>
+
+          <!-- Daftar Perlu Perhatian -->
+          <div class="card">
+            <div class="card-header">
+              <h3>⚠️ Perlu Perhatian</h3>
+            </div>
+            <div id="attentionList" class="attention-grid">
+              <p class="empty-text">Tidak ada item yang memerlukan perhatian saat ini.</p>
+            </div>
+          </div>
+
+          <!-- Anggaran vs Realisasi per Divisi -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Anggaran vs Realisasi per Divisi</h3>
+              <span class="text-muted text-sm">Peringatan kuning &ge; 80%, merah &ge; 100%</span>
+            </div>
+            <div id="budgetList" class="budget-list">
+              <p class="empty-text">Memuat data anggaran...</p>
+            </div>
+          </div>
+
+          <!-- Grafik Pengeluaran (Chart.js) -->
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Pengeluaran per Kategori</h3>
+              </div>
+              <div class="chart-box">
+                <canvas id="chartKategori"></canvas>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3>Pengeluaran per Divisi</h3>
+              </div>
+              <div class="chart-box">
+                <canvas id="chartDivisi"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ringkasan Sponsor -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Ringkasan Sponsorship</h3>
+            </div>
+            <div class="sponsor-summary-grid">
+              <div class="mini-stat">
+                <span>Total Komitmen</span>
+                <strong id="spnStatKomitmen">Rp 0</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Total Diterima</span>
+                <strong class="text-income" id="spnStatDiterima">Rp 0</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Sisa Piutang</span>
+                <strong class="text-expense" id="spnStatSisa">Rp 0</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Total Sponsor</span>
+                <strong id="spnStatTotal">0 instansi</strong>
+              </div>
+            </div>
+            <div id="spnStatusBadges" class="status-pills-wrap"></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: TRANSAKSI ==================== -->
+        <section id="tab-transaksi" class="tab-panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <button id="btnAddTransaksi" class="btn btn-primary">
+                + Catat Transaksi
+              </button>
+              <button id="btnExportExcel" class="btn btn-outline">
+                📊 Ekspor Excel
+              </button>
+              <button id="btnExportCsv" class="btn btn-outline">
+                📄 Ekspor CSV
+              </button>
+            </div>
+            <div class="toolbar-right">
+              <span class="text-muted text-sm" id="trxCountInfo">0 transaksi</span>
+            </div>
+          </div>
+
+          <!-- Pencarian & Filter -->
+          <div class="card filter-card">
+            <div class="filter-grid">
+              <div class="form-group">
+                <label for="filterSearch">Cari</label>
+                <input type="text" id="filterSearch" placeholder="ID, keterangan, kebutuhan, PIC..." />
+              </div>
+              <div class="form-group">
+                <label for="filterTanggalDari">Dari Tanggal</label>
+                <input type="date" id="filterTanggalDari" />
+              </div>
+              <div class="form-group">
+                <label for="filterTanggalSampai">Sampai Tanggal</label>
+                <input type="date" id="filterTanggalSampai" />
+              </div>
+              <div class="form-group">
+                <label for="filterDivisi">Divisi</label>
+                <select id="filterDivisi">
+                  <option value="">Semua Divisi</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="filterJenis">Jenis</label>
+                <select id="filterJenis">
+                  <option value="">Semua Jenis</option>
+                  <option value="Pemasukan">Pemasukan</option>
+                  <option value="Pengeluaran">Pengeluaran</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="filterMetode">Metode</label>
+                <select id="filterMetode">
+                  <option value="">Semua Metode</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Transfer">Transfer</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="filterPic">PIC Uang</label>
+                <select id="filterPic">
+                  <option value="">Semua PIC</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="filterVerifikasi">Verifikasi</label>
+                <select id="filterVerifikasi">
+                  <option value="">Semua Status</option>
+                  <option value="Menunggu">Menunggu</option>
+                  <option value="Disetujui">Disetujui</option>
+                  <option value="Ditolak">Ditolak</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="sortTransaksi">Urutkan</label>
+                <select id="sortTransaksi">
+                  <option value="tanggal_desc">Tanggal Terbaru</option>
+                  <option value="tanggal_asc">Tanggal Terlama</option>
+                  <option value="nominal_desc">Nominal Terbesar</option>
+                  <option value="nominal_asc">Nominal Terkecil</option>
+                </select>
+              </div>
+              <div class="form-group filter-reset-wrap">
+                <button id="btnResetFilter" class="btn btn-outline btn-sm btn-block">Reset Filter</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daftar Transaksi (Tabel di PC, Kartu di HP via CSS) -->
+          <div class="card table-card">
+            <div class="table-responsive">
+              <table class="data-table" id="transaksiTable">
+                <thead>
+                  <tr>
+                    <th>ID &amp; Tanggal</th>
+                    <th>Jenis &amp; Keterangan</th>
+                    <th>Divisi / Kategori</th>
+                    <th>PIC &amp; Metode</th>
+                    <th class="text-right">Nominal</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="transaksiTbody">
+                  <tr>
+                    <td colspan="6" class="empty-text">Memuat data transaksi...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: SPONSOR ==================== -->
+        <section id="tab-sponsor" class="tab-panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <button id="btnAddSponsor" class="btn btn-primary">
+                + Tambah Sponsor
+              </button>
+              <button id="btnExportSponsorExcel" class="btn btn-outline">
+                📊 Ekspor Sponsor
+              </button>
+            </div>
+            <div class="toolbar-right">
+              <span class="text-muted text-sm" id="spnCountInfo">0 sponsor</span>
+            </div>
+          </div>
+
+          <!-- Filter Sponsor -->
+          <div class="card filter-card">
+            <div class="filter-grid">
+              <div class="form-group">
+                <label for="filterSpnSearch">Cari Sponsor</label>
+                <input type="text" id="filterSpnSearch" placeholder="Nama instansi, PIC..." />
+              </div>
+              <div class="form-group">
+                <label for="filterSpnStatus">Status Pipeline</label>
+                <select id="filterSpnStatus">
+                  <option value="">Semua Status</option>
+                  <option value="Prospek">Prospek</option>
+                  <option value="Proposal Terkirim">Proposal Terkirim</option>
+                  <option value="Negosiasi">Negosiasi</option>
+                  <option value="Deal/MoU">Deal/MoU</option>
+                  <option value="Dana Diterima Sebagian">Dana Diterima Sebagian</option>
+                  <option value="Lunas">Lunas</option>
+                  <option value="Batal">Batal</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="filterSpnPaket">Paket / Tier</label>
+                <select id="filterSpnPaket">
+                  <option value="">Semua Paket</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daftar Sponsor -->
+          <div id="sponsorList" class="sponsor-cards-grid">
+            <p class="empty-text">Belum ada data sponsor.</p>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: LAPORAN LPJ (SIAP CETAK) ==================== -->
+        <section id="tab-laporan" class="tab-panel">
+          <div class="panel-toolbar no-print">
+            <div class="toolbar-left">
+              <select id="filterLaporanDivisi" class="inline-select">
+                <option value="">Semua Divisi</option>
+              </select>
+              <button id="btnPrintLpj" class="btn btn-primary">
+                🖨️ Cetak / Simpan PDF LPJ
+              </button>
+            </div>
+          </div>
+
+          <!-- Area Cetak LPJ -->
+          <div class="card print-area" id="lpjPrintArea">
+            <div class="lpj-header">
+              <h2>LAPORAN PERTANGGUNGJAWABAN KEUANGAN</h2>
+              <h3>EVENT UNDA CUP 2027 — UNIVERSITAS DARWAN ALI</h3>
+              <p id="lpjSubtitle">Rekapitulasi Seluruh Divisi | Dicetak via UNDA CupFlow</p>
+            </div>
+
+            <div class="lpj-summary" id="lpjSummary"></div>
+
+            <div class="table-responsive">
+              <table class="data-table lpj-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>ID</th>
+                    <th>Divisi</th>
+                    <th>Keterangan &amp; Kebutuhan</th>
+                    <th>Metode</th>
+                    <th class="text-right">Pemasukan</th>
+                    <th class="text-right">Pengeluaran</th>
+                  </tr>
+                </thead>
+                <tbody id="lpjTbody"></tbody>
+                <tfoot id="lpjTfoot"></tfoot>
+              </table>
+            </div>
+
+            <div class="lpj-signatures">
+              <div class="sig-box">
+                <p>Mengetahui,</p>
+                <p><strong>Ketua Panitia UNDA Cup 2027</strong></p>
+                <div class="sig-space"></div>
+                <p>( .......................................... )</p>
+              </div>
+              <div class="sig-box">
+                <p id="lpjDatePlace">Sampit, ...</p>
+                <p><strong>Bendahara Umum</strong></p>
+                <div class="sig-space"></div>
+                <p>( .......................................... )</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- BOTTOM NAVIGATION (KHUSUS HP) -->
+    <nav class="bottom-nav no-print">
+      <button class="bottom-nav-item active" data-tab="dashboard">
+        <span>📊</span>
+        <small>Dashboard</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="transaksi">
+        <span>💸</span>
+        <small>Transaksi</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="sponsor">
+        <span>🤝</span>
+        <small>Sponsor</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="laporan">
+        <span>🖨️</span>
+        <small>LPJ</small>
+      </button>
+    </nav>
+
+    <!-- TOMBOL + MENGAMBANG UNTUK INPUT CEPAT DI HP -->
+    <button id="fabAddTransaksi" class="fab no-print" title="Catat Transaksi Cepat" aria-label="Catat Transaksi Cepat">
+      +
+    </button>
+  </div>
+
+  <!-- ================= MODAL 1: FORM TRANSAKSI (TAMBAH / EDIT) ================= -->
+  <div id="modalTransaksi" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modalTransaksiTitle">Catat Transaksi Baru</h3>
+        <button class="btn-close" data-close="modalTransaksi">&times;</button>
+      </div>
+
+      <form id="formTransaksi" class="modal-body">
+        <input type="hidden" id="trxId" />
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trxTanggal">Tanggal *</label>
+            <input type="date" id="trxTanggal" required />
+          </div>
+          <div class="form-group">
+            <label for="trxJenis">Jenis Transaksi *</label>
+            <select id="trxJenis" required>
+              <option value="Pengeluaran">Pengeluaran</option>
+              <option value="Pemasukan">Pemasukan</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trxDivisi">Bagian / Divisi *</label>
+            <select id="trxDivisi" required></select>
+          </div>
+          <div class="form-group">
+            <label for="trxKategori">Kategori *</label>
+            <select id="trxKategori" required></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="trxKeterangan">Keterangan Singkat *</label>
+          <input type="text" id="trxKeterangan" placeholder="Contoh: Konsumsi rapat koordinasi panitia" required />
+        </div>
+
+        <div class="form-group">
+          <label for="trxKebutuhan">Detail Kebutuhan (Barang/Jasa)</label>
+          <textarea id="trxKebutuhan" rows="2" placeholder="Deskripsi barang/jasa yang dibeli atau diterima"></textarea>
+        </div>
+
+        <!-- Perhitungan Otomatis Opsional -->
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="trxJumlah">Jumlah (opsional)</label>
+            <input type="number" id="trxJumlah" min="0" step="any" placeholder="50" />
+          </div>
+          <div class="form-group">
+            <label for="trxSatuan">Satuan</label>
+            <input type="text" id="trxSatuan" placeholder="pcs / box / ls" />
+          </div>
+          <div class="form-group">
+            <label for="trxHargaSatuan">Harga Satuan (Rp)</label>
+            <input type="number" id="trxHargaSatuan" min="0" step="100" placeholder="15000" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trxNominal">Nominal Total (Rp) *</label>
+            <input type="number" id="trxNominal" min="1" step="1" placeholder="Otomatis jika jumlah & harga diisi" required />
+            <small class="form-hint" id="trxNominalPreview">Rp 0</small>
+          </div>
+          <div class="form-group">
+            <label for="trxPicUang">Penanggung Jawab Uang (PIC) *</label>
+            <input type="text" id="trxPicUang" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trxMetode">Metode Pembayaran *</label>
+            <select id="trxMetode" required>
+              <option value="Cash">Cash (Tunai)</option>
+              <option value="Transfer">Transfer (Bank / E-Wallet)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="trxSumberDana">Sumber Dana *</label>
+            <select id="trxSumberDana" required>
+              <option value="Kas Panitia">Kas Panitia</option>
+              <option value="Sponsor">Sponsor</option>
+              <option value="Dana Kampus">Dana Kampus</option>
+              <option value="Iuran/Pendaftaran Peserta">Iuran/Pendaftaran Peserta</option>
+              <option value="Lainnya">Lainnya</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Field Tambahan Khusus Metode Transfer -->
+        <div id="transferFields" class="form-row hidden">
+          <div class="form-group">
+            <label for="trxBank">Bank / E-Wallet</label>
+            <input type="text" id="trxBank" placeholder="Contoh: BRI, Mandiri, DANA, QRIS" />
+          </div>
+          <div class="form-group">
+            <label for="trxRekening">Nama Rekening Tujuan / Sumber</label>
+            <input type="text" id="trxRekening" placeholder="Contoh: a.n. Bendahara UNDA Cup" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trxStatusBayar">Status Pembayaran *</label>
+            <select id="trxStatusBayar" required>
+              <option value="Lunas">Lunas</option>
+              <option value="DP">DP (Uang Muka)</option>
+              <option value="Belum Dibayar">Belum Dibayar</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="trxPerluReimburse">Perlu Reimburse?</label>
+            <select id="trxPerluReimburse">
+              <option value="Tidak">Tidak</option>
+              <option value="Ya">Ya (Dana Talangan PIC)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="reimburseStatusGroup" class="form-group hidden">
+          <label for="trxStatusReimburse">Status Reimburse</label>
+          <select id="trxStatusReimburse">
+            <option value="Diajukan">Diajukan</option>
+            <option value="Sudah Dibayar">Sudah Dibayar</option>
+          </select>
+        </div>
+
+        <!-- Upload Nota / Bukti -->
+        <div class="form-group">
+          <label for="trxFileNota">Upload Nota / Bukti (Foto / PDF maks 5 MB)</label>
+          <input type="file" id="trxFileNota" accept="image/*,application/pdf" />
+          <small class="form-hint" id="trxNotaHint">
+            Wajib untuk pengeluaran di atas Rp 50.000. Foto otomatis dikompres agar cepat diupload.
+          </small>
+          <div id="trxNotaPreview" class="file-preview hidden"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="trxCatatan">Catatan Tambahan</label>
+          <textarea id="trxCatatan" rows="2" placeholder="Opsional"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalTransaksi">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveTransaksi">Simpan Transaksi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 2: DETAIL TRANSAKSI ================= -->
+  <div id="modalDetailTransaksi" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="detailTrxTitle">Detail Transaksi</h3>
+        <button class="btn-close" data-close="modalDetailTransaksi">&times;</button>
+      </div>
+      <div id="detailTrxBody" class="modal-body"></div>
+      <div id="detailTrxFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 3: FORM SPONSOR (TAMBAH / EDIT) ================= -->
+  <div id="modalSponsor" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modalSponsorTitle">Tambah Sponsor Baru</h3>
+        <button class="btn-close" data-close="modalSponsor">&times;</button>
+      </div>
+
+      <form id="formSponsor" class="modal-body">
+        <input type="hidden" id="spnId" />
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="spnNama">Nama Perusahaan / Instansi *</label>
+            <input type="text" id="spnNama" required placeholder="Contoh: PT Maju Bersama" />
+          </div>
+          <div class="form-group">
+            <label for="spnKontak">Nama &amp; Kontak PIC Sponsor (WA/Email)</label>
+            <input type="text" id="spnKontak" placeholder="Budi - 0812xxxx" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="spnPicPanitia">PIC Panitia yang Menangani *</label>
+            <input type="text" id="spnPicPanitia" required />
+          </div>
+          <div class="form-group">
+            <label for="spnPaket">Paket / Tier *</label>
+            <select id="spnPaket" required></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="spnBentuk">Bentuk Sponsor *</label>
+            <select id="spnBentuk" required>
+              <option value="Dana">Dana (Uang Tunai/Transfer)</option>
+              <option value="Barang">Barang (In-Kind)</option>
+              <option value="Keduanya">Keduanya (Dana &amp; Barang)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="spnStatus">Status Pipeline *</label>
+            <select id="spnStatus" required>
+              <option value="Prospek">Prospek</option>
+              <option value="Proposal Terkirim">Proposal Terkirim</option>
+              <option value="Negosiasi">Negosiasi</option>
+              <option value="Deal/MoU">Deal/MoU</option>
+              <option value="Dana Diterima Sebagian">Dana Diterima Sebagian</option>
+              <option value="Lunas">Lunas</option>
+              <option value="Batal">Batal</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="spnKomitmen">Nilai Komitmen Dana (Rp)</label>
+            <input type="number" id="spnKomitmen" min="0" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="spnEstimasiBarang">Estimasi Nilai Barang (Rp)</label>
+            <input type="number" id="spnEstimasiBarang" min="0" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="spnDiterima">Dana Sudah Diterima (Rp)</label>
+            <input type="number" id="spnDiterima" min="0" value="0" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="spnJatuhTempo">Tanggal Jatuh Tempo Pembayaran</label>
+          <input type="date" id="spnJatuhTempo" />
+        </div>
+
+        <!-- Checklist Kontraprestasi / Benefit -->
+        <div class="form-group">
+          <label>Kontraprestasi / Benefit yang Dijanjikan</label>
+          <div id="spnBenefitList" class="benefit-list"></div>
+          <div class="benefit-add-row">
+            <input type="text" id="spnNewBenefit" placeholder="Tambah benefit, misal: Logo di jersey..." />
+            <button type="button" id="btnAddBenefit" class="btn btn-outline btn-sm">+ Tambah</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="spnFileMou">Upload MoU / Surat Kerja Sama (PDF/Foto)</label>
+            <input type="file" id="spnFileMou" accept="image/*,application/pdf" />
+          </div>
+          <div class="form-group">
+            <label for="spnFileBukti">Upload Bukti Transfer (PDF/Foto)</label>
+            <input type="file" id="spnFileBukti" accept="image/*,application/pdf" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="spnCatatan">Catatan</label>
+          <textarea id="spnCatatan" rows="2" placeholder="Catatan negosiasi atau termin pembayaran"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalSponsor">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveSponsor">Simpan Sponsor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 4: DETAIL SPONSOR ================= -->
+  <div id="modalDetailSponsor" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="detailSpnTitle">Detail Sponsor</h3>
+        <button class="btn-close" data-close="modalDetailSponsor">&times;</button>
+      </div>
+      <div id="detailSpnBody" class="modal-body"></div>
+      <div id="detailSpnFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 5: CATAT DANA SPONSOR SEBAGAI PEMASUKAN ================= -->
+  <div id="modalSponsorIncome" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Catat Dana Sponsor sebagai Pemasukan</h3>
+        <button class="btn-close" data-close="modalSponsorIncome">&times;</button>
+      </div>
+
+      <form id="formSponsorIncome" class="modal-body">
+        <input type="hidden" id="incSpnId" />
+        <div class="info-banner" id="incSpnInfo"></div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="incTanggal">Tanggal Diterima *</label>
+            <input type="date" id="incTanggal" required />
+          </div>
+          <div class="form-group">
+            <label for="incNominal">Nominal Diterima (Rp) *</label>
+            <input type="number" id="incNominal" min="1" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="incMetode">Metode *</label>
+            <select id="incMetode" required>
+              <option value="Transfer">Transfer</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="incPicUang">PIC Penerima Dana *</label>
+            <input type="text" id="incPicUang" required />
+          </div>
+        </div>
+
+        <div id="incTransferFields" class="form-row">
+          <div class="form-group">
+            <label for="incBank">Bank / E-Wallet</label>
+            <input type="text" id="incBank" placeholder="BRI / Mandiri / dll" />
+          </div>
+          <div class="form-group">
+            <label for="incRekening">Nama Rekening</label>
+            <input type="text" id="incRekening" placeholder="a.n. ..." />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="incFileBukti">Upload Bukti Transfer (Opsional)</label>
+          <input type="file" id="incFileBukti" accept="image/*,application/pdf" />
+        </div>
+
+        <div class="form-group">
+          <label for="incCatatan">Catatan Termin</label>
+          <input type="text" id="incCatatan" placeholder="Contoh: Termin 1 (50%)" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalSponsorIncome">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Catat Pemasukan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Script utama aplikasi -->
+  <script src="app.js" defer></script>
+</body>
+</html>
