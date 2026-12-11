@@ -4,8 +4,7 @@
  */
 
 // ================= KONFIGURASI API =================
-// GANTI dengan URL Web App (/exec) dari Google Apps Script Anda
-const API_URL = 'GANTI_DENGAN_URL_WEB_APP_APPS_SCRIPT';
+const API_URL = 'https://script.google.com/macros/s/AKfycby4ZOZXfQHOVHNUWOdZjTzno-SF4abDgoqsxUljIZZtofLyYzqs3IcN4odqvOJNmp5K/exec';
 
 // ================= STATE APLIKASI =================
 const state = {
