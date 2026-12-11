@@ -3,8 +3,10 @@
  * Vanilla JS + Fetch API (Apps Script CORS-safe) + Chart.js + SheetJS
  */
 
-// ================= KONFIGURASI API =================
+// ================= KONFIGURASI API & REKENING RESMI =================
 const API_URL = 'https://script.google.com/macros/s/AKfycby4ZOZXfQHOVHNUWOdZjTzno-SF4abDgoqsxUljIZZtofLyYzqs3IcN4odqvOJNmp5K/exec';
+const DEFAULT_BANK = 'BNI';
+const DEFAULT_REKENING = 'Universitas Darwan Ali (193517710)';
 
 // ================= STATE APLIKASI =================
 const state = {
@@ -920,6 +922,11 @@ function openSponsorIncomeModal(id) {
   document.getElementById('incTanggal').value = getTodayYmd();
   document.getElementById('incNominal').value = Number(s.Sisa_Komitmen) > 0 ? s.Sisa_Komitmen : '';
   document.getElementById('incPicUang').value = state.user ? state.user.nama : '';
+  // Default rekening resmi BNI untuk pemasukan sponsor
+  document.getElementById('incBank').value = DEFAULT_BANK;
+  document.getElementById('incRekening').value = DEFAULT_REKENING;
+  document.getElementById('incTransferFields').classList.remove('hidden');
+
   document.getElementById('incSpnInfo').innerHTML = `
     <strong>${esc(s.Nama_Instansi)}</strong> (${esc(s.ID_Sponsor)})<br />
     Komitmen: ${formatRupiah(s.Nilai_Komitmen)} • Sisa: <strong>${formatRupiah(s.Sisa_Komitmen)}</strong>
@@ -1158,7 +1165,12 @@ function bindEvents() {
   document.getElementById('trxMetode').addEventListener('change', toggleTransferFields);
   document.getElementById('trxPerluReimburse').addEventListener('change', toggleReimburseField);
   document.getElementById('incMetode').addEventListener('change', () => {
-    document.getElementById('incTransferFields').classList.toggle('hidden', document.getElementById('incMetode').value !== 'Transfer');
+    const isTransfer = document.getElementById('incMetode').value === 'Transfer';
+    document.getElementById('incTransferFields').classList.toggle('hidden', !isTransfer);
+    if (isTransfer) {
+      if (!document.getElementById('incBank').value) document.getElementById('incBank').value = DEFAULT_BANK;
+      if (!document.getElementById('incRekening').value) document.getElementById('incRekening').value = DEFAULT_REKENING;
+    }
   });
 
   // Preview file nota saat dipilih
@@ -1240,6 +1252,11 @@ function switchTab(tabName) {
 function toggleTransferFields() {
   const isTransfer = document.getElementById('trxMetode').value === 'Transfer';
   document.getElementById('transferFields').classList.toggle('hidden', !isTransfer);
+  // Isi otomatis rekening resmi BNI jika kolom masih kosong
+  if (isTransfer) {
+    if (!document.getElementById('trxBank').value) document.getElementById('trxBank').value = DEFAULT_BANK;
+    if (!document.getElementById('trxRekening').value) document.getElementById('trxRekening').value = DEFAULT_REKENING;
+  }
 }
 
 function toggleReimburseField() {
