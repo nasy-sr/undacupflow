@@ -4,7 +4,7 @@
  */
 
 // ================= KONFIGURASI API, GOOGLE OAUTH & REKENING RESMI =================
-const API_URL = 'https://script.google.com/macros/s/AKfycby4ZOZXfQHOVHNUWOdZjTzno-SF4abDgoqsxUljIZZtofLyYzqs3IcN4odqvOJNmp5K/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwr1S3Ynejx3h7kMl9ygrJnFcmae6iVL-Dpz28FJPfv-4M7-N_wiiMzdceTnBCQUIpWbA/exec';
 const GOOGLE_CLIENT_ID = '849572979185-m9td7olouoorin9pqhi5q18u2afouohf.apps.googleusercontent.com';
 const DEFAULT_BANK = 'BNI';
 const DEFAULT_REKENING = 'Universitas Darwan Ali (193517710)';
