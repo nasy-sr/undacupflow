@@ -1,18 +1,21 @@
 /**
- * FRONTEND LOGIC — UNDA CupFlow (Keuangan UNDA Cup 2027)
- * Vanilla JS + Fetch API (Apps Script CORS-safe) + Chart.js + SheetJS
+ * FRONTEND LOGIC / UNDA CupFlow (Keuangan UNDA Cup 2027)
+ * Google Identity Services + Fetch API (Apps Script CORS-safe) + Chart.js + SheetJS
  */
 
-// ================= KONFIGURASI API & REKENING RESMI =================
+// ================= KONFIGURASI API, GOOGLE OAUTH & REKENING RESMI =================
 const API_URL = 'https://script.google.com/macros/s/AKfycby4ZOZXfQHOVHNUWOdZjTzno-SF4abDgoqsxUljIZZtofLyYzqs3IcN4odqvOJNmp5K/exec';
+const GOOGLE_CLIENT_ID = '849572979185-m9td7olouoorin9pqhi5q18u2afouohf.apps.googleusercontent.com';
 const DEFAULT_BANK = 'BNI';
 const DEFAULT_REKENING = 'Universitas Darwan Ali (193517710)';
 
 // ================= STATE APLIKASI =================
 const state = {
-  kodeAkses: localStorage.getItem('undacupflow_kode') || '',
+  idToken: localStorage.getItem('undacupflow_id_token') || '',
   user: null,
   spreadsheetUrl: '',
+  configAdmins: [],
+  dbAdmins: [],
   divisi: [],
   kategori: [],
   paketSponsor: [],
@@ -23,24 +26,73 @@ const state = {
     kategori: null,
     divisi: null
   },
-  tempBenefits: [] // Checklist kontraprestasi sementara di modal sponsor
+  tempBenefits: []
 };
 
 // ================= INISIALISASI =================
 document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
+  initGoogleSignIn();
 
-  // Jika sebelumnya sudah login, langsung muat ulang data
-  if (state.kodeAkses) {
+  if (state.idToken) {
     loadInitialData();
   }
 });
 
+function initGoogleSignIn() {
+  let attempts = 0;
+  const timer = setInterval(() => {
+    attempts++;
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      clearInterval(timer);
+      if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes('GANTI_DENGAN')) {
+        document.getElementById('googleSignInBtn').innerHTML =
+          `<div class="text-expense text-sm">Google Client ID belum diatur di app.js</div>`;
+        return;
+      }
+
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredentialResponse
+      });
+
+      window.google.accounts.id.renderButton(
+        document.getElementById('googleSignInBtn'),
+        {
+          theme: 'outline',
+          size: 'large',
+          text: 'signin_with',
+          shape: 'pill',
+          width: 280
+        }
+      );
+    } else if (attempts > 40) {
+      clearInterval(timer);
+    }
+  }, 150);
+}
+
+async function handleGoogleCredentialResponse(response) {
+  const token = response && response.credential ? response.credential : '';
+  if (!token) {
+    showToast('Login Google dibatalkan atau gagal.', 'error');
+    return;
+  }
+
+  try {
+    state.idToken = token;
+    await apiPost({ action: 'loginGoogle', id_token: token }, 'Memverifikasi akun Google...');
+    localStorage.setItem('undacupflow_id_token', token);
+    await loadInitialData();
+    showToast('Selamat datang di UNDA CupFlow!', 'success');
+  } catch (err) {
+    state.idToken = '';
+    localStorage.removeItem('undacupflow_id_token');
+    showToast(err.message, 'error');
+  }
+}
+
 // ================= KOMUNIKASI API (CORS-SAFE) =================
-/**
- * Mengirim request POST sebagai text/plain agar tidak memicu CORS preflight
- * di Google Apps Script Web App.
- */
 async function apiPost(payload, loadingMsg = 'Memproses data...') {
   if (!API_URL || API_URL.includes('GANTI_DENGAN')) {
     showToast('URL Web App Apps Script belum diatur di app.js!', 'error');
@@ -55,7 +107,7 @@ async function apiPost(payload, loadingMsg = 'Memproses data...') {
         'Content-Type': 'text/plain;charset=utf-8'
       },
       body: JSON.stringify({
-        kode_akses: state.kodeAkses,
+        id_token: state.idToken,
         ...payload
       })
     });
@@ -70,30 +122,14 @@ async function apiPost(payload, loadingMsg = 'Memproses data...') {
   }
 }
 
-// ================= AUTH & DATA AWAL =================
-async function handleLogin(e) {
-  e.preventDefault();
-  const kode = document.getElementById('inputKodeAkses').value.trim();
-  if (!kode) return;
-
-  try {
-    state.kodeAkses = kode;
-    await apiPost({ action: 'login', kode_akses: kode }, 'Memverifikasi kode akses...');
-    localStorage.setItem('undacupflow_kode', kode);
-    document.getElementById('inputKodeAkses').value = '';
-    await loadInitialData();
-    showToast('Selamat datang di UNDA CupFlow!', 'success');
-  } catch (err) {
-    state.kodeAkses = '';
-    localStorage.removeItem('undacupflow_kode');
-    showToast(err.message, 'error');
-  }
-}
-
 function handleLogout() {
-  localStorage.removeItem('undacupflow_kode');
-  state.kodeAkses = '';
+  localStorage.removeItem('undacupflow_id_token');
+  state.idToken = '';
   state.user = null;
+  if (window.google && window.google.accounts && window.google.accounts.id) {
+    window.google.accounts.id.disableAutoSelect();
+  }
+  switchTab('dashboard');
   document.getElementById('appShell').classList.add('hidden');
   document.getElementById('loginView').classList.remove('hidden');
   showToast('Anda telah keluar dari aplikasi.', 'success');
@@ -106,13 +142,14 @@ async function loadInitialData() {
 
     state.user = d.user;
     state.spreadsheetUrl = d.spreadsheetUrl || '';
+    state.configAdmins = d.configAdmins || [];
+    state.dbAdmins = d.dbAdmins || [];
     state.divisi = d.divisi || [];
     state.kategori = d.kategori || [];
     state.paketSponsor = d.paketSponsor || [];
     state.transaksi = d.transaksi || [];
     state.sponsor = d.sponsor || [];
 
-    // Tampilkan shell aplikasi
     document.getElementById('loginView').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
 
@@ -122,10 +159,13 @@ async function loadInitialData() {
     applyTransaksiFilter();
     renderSponsorList();
     renderLaporanLpj();
+    if (isBendahara()) {
+      renderKelolaAdmin();
+    }
   } catch (err) {
     showToast(err.message, 'error');
-    // Jika kode akses tidak valid, kembalikan ke halaman login
-    if (err.message.toLowerCase().includes('kode akses')) {
+    const msg = String(err.message || '').toLowerCase();
+    if (msg.includes('token') || msg.includes('login') || msg.includes('akun google')) {
       handleLogout();
     }
   }
@@ -139,49 +179,133 @@ function isBendahara() {
 
 function renderUserInfo() {
   document.getElementById('sidebarUserName').textContent = state.user.nama;
-  document.getElementById('sidebarUserMeta').textContent = `${state.user.peran} • ${state.user.divisi}`;
+  document.getElementById('sidebarUserEmail').textContent = state.user.email || '';
+  document.getElementById('sidebarUserMeta').textContent = `${state.user.peran} / ${state.user.divisi}`;
   document.getElementById('topbarRoleBadge').textContent = state.user.peran;
 
-  // Tampilkan tombol Buka Google Sheets khusus Bendahara/Admin
   const btnSidebar = document.getElementById('btnOpenSheetsSidebar');
   const btnTop = document.getElementById('btnOpenSheetsTop');
-  if (isBendahara() && state.spreadsheetUrl) {
-    btnSidebar.href = state.spreadsheetUrl;
-    btnTop.href = state.spreadsheetUrl;
-    btnSidebar.classList.remove('hidden');
-    btnTop.classList.remove('hidden');
+  const navAdmin = document.getElementById('navKelolaAdmin');
+  const bottomAdmin = document.getElementById('bottomNavKelolaAdmin');
+
+  if (isBendahara()) {
+    navAdmin.classList.remove('hidden');
+    bottomAdmin.classList.remove('hidden');
+    if (state.spreadsheetUrl) {
+      btnSidebar.href = state.spreadsheetUrl;
+      btnTop.href = state.spreadsheetUrl;
+      btnSidebar.classList.remove('hidden');
+      btnTop.classList.remove('hidden');
+    }
   } else {
+    navAdmin.classList.add('hidden');
+    bottomAdmin.classList.add('hidden');
     btnSidebar.classList.add('hidden');
     btnTop.classList.add('hidden');
   }
 }
 
 function populateDropdowns() {
-  // Dropdown Divisi (Filter, Form Transaksi, Laporan LPJ)
   const divOptions = state.divisi.map(d => `<option value="${esc(d.nama)}">${esc(d.nama)}</option>`).join('');
   document.getElementById('filterDivisi').innerHTML = `<option value="">Semua Divisi</option>${divOptions}`;
   document.getElementById('filterLaporanDivisi').innerHTML = `<option value="">Semua Divisi</option>${divOptions}`;
   document.getElementById('trxDivisi').innerHTML = divOptions;
 
-  // Dropdown Kategori
   const katOptions = state.kategori.map(k => `<option value="${esc(k.nama)}">${esc(k.nama)}</option>`).join('');
   document.getElementById('trxKategori').innerHTML = katOptions;
 
-  // Dropdown Paket Sponsor
   const paketOptions = state.paketSponsor.map(p => `<option value="${esc(p.nama)}">${esc(p.nama)}</option>`).join('');
   document.getElementById('filterSpnPaket').innerHTML = `<option value="">Semua Paket</option>${paketOptions}`;
   document.getElementById('spnPaket').innerHTML = paketOptions;
 
-  // Dropdown PIC unik dari data transaksi
   const pics = [...new Set(state.transaksi.map(t => t.PIC_Uang).filter(Boolean))].sort();
   document.getElementById('filterPic').innerHTML =
     `<option value="">Semua PIC</option>` +
     pics.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
 }
 
+// ================= KELOLA ADMIN =================
+function renderKelolaAdmin() {
+  if (!isBendahara()) return;
+
+  const dbList = state.dbAdmins || [];
+  const cfgList = state.configAdmins || [];
+
+  document.getElementById('dbAdminCount').textContent = dbList.length;
+  document.getElementById('configAdminCount').textContent = cfgList.length;
+
+  const dbEl = document.getElementById('dbAdminList');
+  if (dbList.length === 0) {
+    dbEl.innerHTML = `<p class="empty-text">Belum ada admin tambahan dari database.</p>`;
+  } else {
+    dbEl.innerHTML = dbList.map(a => `
+      <div class="attention-item">
+        <div>
+          <strong>${esc(a.email)}</strong>
+          <div class="text-muted text-sm">${esc(a.nama || 'Admin / Bendahara')} / ${esc(a.divisi || 'Sekretariat')}</div>
+        </div>
+        <button type="button" class="btn btn-ghost-danger btn-sm" onclick="removeDbAdmin('${esc(a.email)}')">Hapus</button>
+      </div>
+    `).join('');
+  }
+
+  const cfgEl = document.getElementById('configAdminList');
+  if (cfgList.length === 0) {
+    cfgEl.innerHTML = `<p class="empty-text">Tidak ada email di CONFIG.SUPER_ADMIN_EMAILS.</p>`;
+  } else {
+    cfgEl.innerHTML = cfgList.map(email => `
+      <div class="attention-item">
+        <div>
+          <strong>${esc(email)}</strong> <span class="badge badge-neutral">CONFIG</span>
+          <div class="text-muted text-sm">Selalu aktif &amp; tidak dapat dihapus dari halaman ini</div>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+async function handleAddAdmin(e) {
+  e.preventDefault();
+  if (!isBendahara()) return;
+
+  const email = document.getElementById('inputAdminEmail').value.trim().toLowerCase();
+  const nama = document.getElementById('inputAdminNama').value.trim();
+  const divisi = document.getElementById('inputAdminDivisi').value.trim() || 'Sekretariat';
+
+  if (!email) return;
+
+  try {
+    const res = await apiPost({
+      action: 'addAdmin',
+      data: { email, nama, divisi }
+    }, 'Menambahkan admin...');
+    document.getElementById('formAddAdmin').reset();
+    document.getElementById('inputAdminDivisi').value = 'Sekretariat';
+    showToast(res.message, 'success');
+    await loadInitialData();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function removeDbAdmin(email) {
+  if (!isBendahara()) return;
+  if (!confirm(`Hapus akses admin untuk ${email}?`)) return;
+
+  try {
+    const res = await apiPost({
+      action: 'removeAdmin',
+      email
+    }, 'Menghapus akses admin...');
+    showToast(res.message, 'success');
+    await loadInitialData();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 // ================= DASHBOARD =================
 function renderDashboard() {
-  // Hanya hitung transaksi yang tidak ditolak untuk kalkulasi saldo
   const validTrx = state.transaksi.filter(t => t.Status_Verifikasi !== 'Ditolak');
 
   let totalMasuk = 0, countMasuk = 0;
@@ -306,7 +430,6 @@ function renderCharts(perKategori, perDivisi) {
 
   const palette = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#4f46e5', '#65a30d', '#ea580c'];
 
-  // Grafik 1: Pengeluaran per Kategori (Doughnut)
   const katLabels = Object.keys(perKategori);
   const katData = Object.values(perKategori);
   if (state.charts.kategori) state.charts.kategori.destroy();
@@ -326,7 +449,6 @@ function renderCharts(perKategori, perDivisi) {
     }
   });
 
-  // Grafik 2: Pengeluaran per Divisi (Bar)
   const divLabels = Object.keys(perDivisi);
   const divData = Object.values(perDivisi);
   if (state.charts.divisi) state.charts.divisi.destroy();
@@ -363,7 +485,6 @@ function renderSponsorSummary() {
   document.getElementById('spnStatSisa').textContent = formatRupiah(totalSisa);
   document.getElementById('spnStatTotal').textContent = `${state.sponsor.length} instansi`;
 
-  // Hitung jumlah per status pipeline
   const countMap = {};
   state.sponsor.forEach(s => {
     countMap[s.Status_Pipeline] = (countMap[s.Status_Pipeline] || 0) + 1;
@@ -375,7 +496,7 @@ function renderSponsorSummary() {
     .join('');
 }
 
-// ================= TRANSAKSI: FILTER, RENDER, CRUD =================
+// ================= TRANSAKSI =================
 function applyTransaksiFilter() {
   const q = document.getElementById('filterSearch').value.trim().toLowerCase();
   const tglDari = document.getElementById('filterTanggalDari').value;
@@ -389,7 +510,7 @@ function applyTransaksiFilter() {
 
   let list = state.transaksi.filter(t => {
     if (q) {
-      const hay = `${t.ID_Transaksi} ${t.Keterangan} ${t.Kebutuhan} ${t.PIC_Uang} ${t.Divisi} ${t.Kategori}`.toLowerCase();
+      const hay = `${t.ID_Transaksi} ${t.Keterangan} ${t.Kebutuhan} ${t.PIC_Uang} ${t.Divisi} ${t.Kategori} ${t.Diinput_Oleh}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     if (tglDari && t.Tanggal < tglDari) return false;
@@ -402,7 +523,6 @@ function applyTransaksiFilter() {
     return true;
   });
 
-  // Pengurutan
   list.sort((a, b) => {
     if (sortBy === 'tanggal_asc') return String(a.Tanggal).localeCompare(String(b.Tanggal));
     if (sortBy === 'nominal_desc') return (Number(b.Nominal) || 0) - (Number(a.Nominal) || 0);
@@ -447,7 +567,7 @@ function renderTransaksiTable(list) {
         </td>
         <td>
           <div>${esc(t.PIC_Uang)}</div>
-          <span class="text-muted text-sm">${esc(t.Metode)}${t.Bank_Ewallet ? ' • ' + esc(t.Bank_Ewallet) : ''}</span>
+          <span class="text-muted text-sm">${esc(t.Metode)}${t.Bank_Ewallet ? ' / ' + esc(t.Bank_Ewallet) : ''}</span>
         </td>
         <td class="text-right">
           <strong class="${nomClass}">${sign} ${formatRupiah(t.Nominal)}</strong>
@@ -524,7 +644,6 @@ async function handleSaveTransaksi(e) {
     return;
   }
 
-  // Validasi wajib nota untuk pengeluaran > Rp 50.000 (saat input baru)
   if (!editId && jenis === 'Pengeluaran' && nominal > 50000 && !file) {
     showToast('Nota/bukti wajib diupload untuk pengeluaran di atas Rp 50.000!', 'error');
     return;
@@ -582,13 +701,13 @@ function openDetailTransaksi(id) {
   if (!t) return;
 
   document.getElementById('detailTrxTitle').textContent = `Detail ${t.ID_Transaksi}`;
-  const qtyText = t.Jumlah ? `${t.Jumlah} ${t.Satuan || ''} × ${formatRupiah(t.Harga_Satuan || 0)}` : '-';
+  const qtyText = t.Jumlah ? `${t.Jumlah} ${t.Satuan || ''} x ${formatRupiah(t.Harga_Satuan || 0)}` : '-';
 
   document.getElementById('detailTrxBody').innerHTML = `
     <div class="detail-grid">
       <div class="detail-row"><span>Tanggal</span><strong>${formatTanggalIndo(t.Tanggal)}</strong></div>
       <div class="detail-row"><span>Jenis</span><strong>${esc(t.Jenis)}</strong></div>
-      <div class="detail-row"><span>Divisi / Kategori</span><strong>${esc(t.Divisi)} • ${esc(t.Kategori)}</strong></div>
+      <div class="detail-row"><span>Divisi / Kategori</span><strong>${esc(t.Divisi)} / ${esc(t.Kategori)}</strong></div>
       <div class="detail-row"><span>Keterangan</span><strong>${esc(t.Keterangan)}</strong></div>
       <div class="detail-row"><span>Kebutuhan</span><strong>${esc(t.Kebutuhan || '-')}</strong></div>
       <div class="detail-row"><span>Rincian Qty</span><strong>${qtyText}</strong></div>
@@ -610,7 +729,6 @@ function openDetailTransaksi(id) {
     </div>
   `;
 
-  // Tombol aksi khusus Bendahara/Admin
   const footer = document.getElementById('detailTrxFooter');
   if (isBendahara()) {
     footer.innerHTML = `
@@ -674,7 +792,7 @@ async function deleteTransaksi(id) {
   }
 }
 
-// ================= SPONSOR: RENDER, CRUD, CATAT PEMASUKAN =================
+// ================= SPONSOR =================
 function renderSponsorList() {
   const q = document.getElementById('filterSpnSearch').value.trim().toLowerCase();
   const status = document.getElementById('filterSpnStatus').value;
@@ -708,7 +826,7 @@ function renderSponsorList() {
         <div class="sponsor-card-head">
           <div>
             <div class="sponsor-card-title">${esc(s.Nama_Instansi)}</div>
-            <div class="sponsor-meta">${esc(s.ID_Sponsor)} • Paket <strong>${esc(s.Paket_Tier)}</strong> • PIC: ${esc(s.PIC_Panitia)}</div>
+            <div class="sponsor-meta">${esc(s.ID_Sponsor)} / Paket <strong>${esc(s.Paket_Tier)}</strong> / PIC: ${esc(s.PIC_Panitia)}</div>
           </div>
           <span class="badge badge-primary">${esc(s.Status_Pipeline)}</span>
         </div>
@@ -720,7 +838,7 @@ function renderSponsorList() {
         </div>
 
         <div class="sponsor-meta">
-          Jatuh Tempo: <strong>${s.Jatuh_Tempo ? formatTanggalIndo(s.Jatuh_Tempo) : '-'}</strong> •
+          Jatuh Tempo: <strong>${s.Jatuh_Tempo ? formatTanggalIndo(s.Jatuh_Tempo) : '-'}</strong> /
           Kontraprestasi: <strong>${doneCount}/${benefits.length} dipenuhi</strong>
         </div>
 
@@ -867,7 +985,7 @@ function openDetailSponsor(id) {
     <div class="detail-grid">
       <div class="detail-row"><span>Kontak PIC Sponsor</span><strong>${esc(s.Kontak_PIC_Sponsor || '-')}</strong></div>
       <div class="detail-row"><span>PIC Panitia</span><strong>${esc(s.PIC_Panitia)}</strong></div>
-      <div class="detail-row"><span>Paket / Bentuk</span><strong>${esc(s.Paket_Tier)} • ${esc(s.Bentuk_Sponsor)}</strong></div>
+      <div class="detail-row"><span>Paket / Bentuk</span><strong>${esc(s.Paket_Tier)} / ${esc(s.Bentuk_Sponsor)}</strong></div>
       <div class="detail-row"><span>Status Pipeline</span><strong>${esc(s.Status_Pipeline)}</strong></div>
       <div class="detail-row"><span>Nilai Komitmen Dana</span><strong>${formatRupiah(s.Nilai_Komitmen)}</strong></div>
       <div class="detail-row"><span>Estimasi Nilai Barang</span><strong>${formatRupiah(s.Estimasi_Barang)}</strong></div>
@@ -922,14 +1040,13 @@ function openSponsorIncomeModal(id) {
   document.getElementById('incTanggal').value = getTodayYmd();
   document.getElementById('incNominal').value = Number(s.Sisa_Komitmen) > 0 ? s.Sisa_Komitmen : '';
   document.getElementById('incPicUang').value = state.user ? state.user.nama : '';
-  // Default rekening resmi BNI untuk pemasukan sponsor
   document.getElementById('incBank').value = DEFAULT_BANK;
   document.getElementById('incRekening').value = DEFAULT_REKENING;
   document.getElementById('incTransferFields').classList.remove('hidden');
 
   document.getElementById('incSpnInfo').innerHTML = `
     <strong>${esc(s.Nama_Instansi)}</strong> (${esc(s.ID_Sponsor)})<br />
-    Komitmen: ${formatRupiah(s.Nilai_Komitmen)} • Sisa: <strong>${formatRupiah(s.Sisa_Komitmen)}</strong>
+    Komitmen: ${formatRupiah(s.Nilai_Komitmen)} / Sisa: <strong>${formatRupiah(s.Sisa_Komitmen)}</strong>
   `;
   openModal('modalSponsorIncome');
 }
@@ -972,7 +1089,7 @@ async function handleSaveSponsorIncome(e) {
   }
 }
 
-// ================= LAPORAN LPJ SIAP CETAK =================
+// ================= LAPORAN LPJ =================
 function renderLaporanLpj() {
   const divFilter = document.getElementById('filterLaporanDivisi').value;
   const list = state.transaksi.filter(t =>
@@ -1028,7 +1145,7 @@ function renderLaporanLpj() {
   `;
 }
 
-// ================= EKSPOR EXCEL & CSV (SHEETJS) =================
+// ================= EKSPOR EXCEL & CSV =================
 function exportTransaksi(type) {
   if (typeof XLSX === 'undefined') {
     showToast('Library SheetJS belum siap. Coba muat ulang halaman.', 'error');
@@ -1062,11 +1179,7 @@ function exportSponsorExcel() {
   XLSX.writeFile(wb, `UNDA_CupFlow_Sponsor_${getTodayYmd()}.xlsx`);
 }
 
-// ================= KOMPRESI GAMBAR & PERSIAPAN FILE UPLOAD =================
-/**
- * Jika gambar: kompres ke lebar maksimal 1280px, kualitas JPEG 0.7.
- * Jika PDF: validasi maksimal 5 MB lalu ubah ke base64.
- */
+// ================= KOMPRESI GAMBAR & FILE UPLOAD =================
 function prepareFileUpload(file) {
   return new Promise((resolve, reject) => {
     const maxBytes = 5 * 1024 * 1024;
@@ -1124,32 +1237,27 @@ function prepareFileUpload(file) {
 
 // ================= EVENT LISTENERS =================
 function bindEvents() {
-  document.getElementById('loginForm').addEventListener('submit', handleLogin);
   document.getElementById('btnLogoutSidebar').addEventListener('click', handleLogout);
   document.getElementById('btnLogoutTop').addEventListener('click', handleLogout);
   document.getElementById('btnRefresh').addEventListener('click', loadInitialData);
+  document.getElementById('formAddAdmin').addEventListener('submit', handleAddAdmin);
 
-  // Navigasi tab (Sidebar & Bottom Nav)
   document.querySelectorAll('[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // Tombol buka modal
   document.getElementById('btnAddTransaksi').addEventListener('click', () => openFormTransaksi());
   document.getElementById('fabAddTransaksi').addEventListener('click', () => openFormTransaksi());
   document.getElementById('btnAddSponsor').addEventListener('click', () => openFormSponsor());
 
-  // Tutup modal
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => closeModal(btn.dataset.close));
   });
 
-  // Form submit
   document.getElementById('formTransaksi').addEventListener('submit', handleSaveTransaksi);
   document.getElementById('formSponsor').addEventListener('submit', handleSaveSponsor);
   document.getElementById('formSponsorIncome').addEventListener('submit', handleSaveSponsorIncome);
 
-  // Hitung otomatis nominal dari Jumlah × Harga Satuan
   ['trxJumlah', 'trxHargaSatuan'].forEach(id => {
     document.getElementById(id).addEventListener('input', () => {
       const qty = Number(document.getElementById('trxJumlah').value) || 0;
@@ -1173,7 +1281,6 @@ function bindEvents() {
     }
   });
 
-  // Preview file nota saat dipilih
   document.getElementById('trxFileNota').addEventListener('change', (e) => {
     const file = e.target.files[0];
     const preview = document.getElementById('trxNotaPreview');
@@ -1190,7 +1297,6 @@ function bindEvents() {
     }
   });
 
-  // Filter Transaksi
   ['filterSearch', 'filterTanggalDari', 'filterTanggalSampai', 'filterDivisi', 'filterJenis', 'filterMetode', 'filterPic', 'filterVerifikasi', 'sortTransaksi'].forEach(id => {
     const el = document.getElementById(id);
     el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', applyTransaksiFilter);
@@ -1204,7 +1310,6 @@ function bindEvents() {
     applyTransaksiFilter();
   });
 
-  // Filter Sponsor & Benefit
   ['filterSpnSearch', 'filterSpnStatus', 'filterSpnPaket'].forEach(id => {
     const el = document.getElementById(id);
     el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', renderSponsorList);
@@ -1223,7 +1328,6 @@ function bindEvents() {
     renderTempBenefits();
   });
 
-  // Ekspor & Cetak LPJ
   document.getElementById('btnExportExcel').addEventListener('click', () => exportTransaksi('xlsx'));
   document.getElementById('btnExportCsv').addEventListener('click', () => exportTransaksi('csv'));
   document.getElementById('btnExportSponsorExcel').addEventListener('click', exportSponsorExcel);
@@ -1233,6 +1337,7 @@ function bindEvents() {
 
 // ================= HELPER UI & FORMAT =================
 function switchTab(tabName) {
+  if (tabName === 'admin' && !isBendahara()) return;
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.getElementById(`tab-${tabName}`).classList.add('active');
 
@@ -1244,15 +1349,16 @@ function switchTab(tabName) {
     dashboard: 'Dashboard',
     transaksi: 'Daftar Transaksi',
     sponsor: 'Manajemen Sponsor',
-    laporan: 'Laporan LPJ'
+    laporan: 'Laporan LPJ',
+    admin: 'Kelola Admin'
   };
   document.getElementById('pageTitle').textContent = titles[tabName] || 'UNDA CupFlow';
+  if (tabName === 'admin') renderKelolaAdmin();
 }
 
 function toggleTransferFields() {
   const isTransfer = document.getElementById('trxMetode').value === 'Transfer';
   document.getElementById('transferFields').classList.toggle('hidden', !isTransfer);
-  // Isi otomatis rekening resmi BNI jika kolom masih kosong
   if (isTransfer) {
     if (!document.getElementById('trxBank').value) document.getElementById('trxBank').value = DEFAULT_BANK;
     if (!document.getElementById('trxRekening').value) document.getElementById('trxRekening').value = DEFAULT_REKENING;
